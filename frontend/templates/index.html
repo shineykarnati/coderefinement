@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>AI Code Reviewer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css"/>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/python.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/javascript.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/java.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+    * { font-family: 'Inter', sans-serif; }
+    code, pre, textarea#code-input { font-family: 'JetBrains Mono', monospace; }
+    .hljs { background: transparent !important; }
+    .severity-critical { border-left: 4px solid #ef4444; }
+    .severity-high     { border-left: 4px solid #f97316; }
+    .severity-medium   { border-left: 4px solid #eab308; }
+    .severity-low      { border-left: 4px solid #22c55e; }
+    .score-ring { stroke-dasharray: 220; transition: stroke-dashoffset 1s ease; }
+    textarea { resize: vertical; }
+    .tab-active { border-bottom: 2px solid #6366f1; color: #6366f1; }
+    .fade-in { animation: fadeIn 0.4s ease; }
+    @keyframes fadeIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+    .spinner { border: 3px solid rgba(99,102,241,0.2); border-top-color: #6366f1; border-radius: 50%; width: 24px; height: 24px; animation: spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    ::-webkit-scrollbar { width: 6px; } 
+    ::-webkit-scrollbar-track { background: #1e1e2e; }
+    ::-webkit-scrollbar-thumb { background: #374151; border-radius: 3px; }
+  </style>
+  <script>tailwind.config = { darkMode: 'class' }</script>
+</head>
+<body class="bg-gray-950 text-gray-100 min-h-screen">
+
+<!-- ── Header ── -->
+<header class="border-b border-gray-800 bg-gray-950/80 backdrop-blur sticky top-0 z-50">
+  <div class="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 bg-indigo-600 rounded-lg flex items-center justify-center">
+        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="text-lg font-bold text-white">AI Code Reviewer</h1>
+        <p class="text-xs text-gray-400">Powered by Groq · Gemini · HuggingFace</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-2">
+      <span id="health-dot" class="w-2 h-2 bg-green-500 rounded-full"></span>
+      <span class="text-xs text-gray-400">API Online</span>
+    </div>
+  </div>
+</header>
+
+<!-- ── Main ── -->
+<main class="max-w-7xl mx-auto px-6 py-8 grid grid-cols-1 lg:grid-cols-2 gap-8">
+
+  <!-- LEFT: Input Panel -->
+  <section class="space-y-5">
+    <div class="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-5">
+      <h2 class="text-sm font-semibold text-gray-300 uppercase tracking-wider">Code Input</h2>
+
+      <!-- Language + Provider -->
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="text-xs text-gray-400 mb-1 block">Language</label>
+          <select id="language" class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500">
+            <option value="auto">Auto Detect</option>
+            <option value="python">Python</option>
+            <option value="javascript">JavaScript</option>
+            <option value="typescript">TypeScript</option>
+            <option value="java">Java</option>
+            <option value="cpp">C++</option>
+            <option value="go">Go</option>
+            <option value="rust">Rust</option>
+            <option value="sql">SQL</option>
+            <option value="bash">Bash</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-xs text-gray-400 mb-1 block">AI Provider</label>
+          <select id="provider" class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500">
+            <option value="groq">Groq (Llama 3 70B) ⚡</option>
+            <option value="gemini">Google Gemini Flash</option>
+            <option value="huggingface">HuggingFace (Mistral)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- API Key -->
+      <div>
+        <label class="text-xs text-gray-400 mb-1 block">API Key <span class="text-gray-600">(not stored)</span></label>
+        <input id="api-key" type="password" placeholder="Paste your API key here..."
+          class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-indigo-500"/>
+      </div>
+
+      <!-- Review Types -->
+      <div>
+        <label class="text-xs text-gray-400 mb-2 block">Review Focus</label>
+        <div class="flex flex-wrap gap-2">
+          <label class="review-check flex items-center gap-2 bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 cursor-pointer hover:border-indigo-500 transition text-sm">
+            <input type="checkbox" value="bugs" checked class="accent-indigo-500"/> 🐛 Bugs
+          </label>
+          <label class="review-check flex items-center gap-2 bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 cursor-pointer hover:border-indigo-500 transition text-sm">
+            <input type="checkbox" value="performance" checked class="accent-indigo-500"/> ⚡ Performance
+          </label>
+          <label class="review-check flex items-center gap-2 bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 cursor-pointer hover:border-indigo-500 transition text-sm">
+            <input type="checkbox" value="security" checked class="accent-indigo-500"/> 🔒 Security
+          </label>
+          <label class="review-check flex items-center gap-2 bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 cursor-pointer hover:border-indigo-500 transition text-sm">
+            <input type="checkbox" value="best_practices" checked class="accent-indigo-500"/> ✨ Best Practices
+          </label>
+        </div>
+      </div>
+
+      <!-- Code Editor -->
+      <div>
+        <div class="flex items-center justify-between mb-1">
+          <label class="text-xs text-gray-400">Your Code</label>
+          <button id="clear-btn" class="text-xs text-gray-500 hover:text-red-400 transition">Clear</button>
+        </div>
+        <textarea id="code-input" rows="18"
+          class="w-full bg-gray-950 border border-gray-700 rounded-xl p-4 text-sm text-gray-100 placeholder-gray-700 focus:outline-none focus:border-indigo-500 leading-relaxed"
+          placeholder="# Paste your code here...
+
+def calculate_discount(price, discount):
+    result = price - discount / 100
+    return result
+"></textarea>
+      </div>
+
+      <!-- Submit -->
+      <button id="review-btn"
+        class="w-full bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white font-semibold py-3 rounded-xl transition flex items-center justify-center gap-3">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
+        </svg>
+        Analyze Code
+      </button>
+    </div>
+
+    <!-- Sample Code Snippets -->
+    <div class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
+      <p class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Try a sample snippet</p>
+      <div class="grid grid-cols-2 gap-2">
+        <button onclick="loadSample('python_buggy')" class="text-left text-xs bg-gray-800 hover:bg-gray-700 rounded-lg px-3 py-2 text-gray-300 transition">🐍 Python (buggy)</button>
+        <button onclick="loadSample('js_perf')" class="text-left text-xs bg-gray-800 hover:bg-gray-700 rounded-lg px-3 py-2 text-gray-300 transition">⚡ JS (perf issues)</button>
+        <button onclick="loadSample('sql_injection')" class="text-left text-xs bg-gray-800 hover:bg-gray-700 rounded-lg px-3 py-2 text-gray-300 transition">🔒 SQL Injection</button>
+        <button onclick="loadSample('java_bad')" class="text-left text-xs bg-gray-800 hover:bg-gray-700 rounded-lg px-3 py-2 text-gray-300 transition">☕ Java (bad practices)</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- RIGHT: Results Panel -->
+  <section id="results-panel" class="space-y-5">
+    <!-- Placeholder -->
+    <div id="placeholder" class="bg-gray-900 border border-gray-800 rounded-2xl p-12 text-center flex flex-col items-center justify-center min-h-96">
+      <div class="w-16 h-16 bg-gray-800 rounded-2xl flex items-center justify-center mb-4">
+        <svg class="w-8 h-8 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5M7.188 2.239l.777 2.897M5.136 7.965l-2.898-.777M13.95 4.05l-2.122 2.122m-5.657 5.656l-2.12 2.122"/>
+        </svg>
+      </div>
+      <p class="text-gray-500 text-sm">Paste your code and click <strong class="text-gray-400">Analyze</strong></p>
+      <p class="text-gray-600 text-xs mt-1">Results will appear here</p>
+    </div>
+
+    <!-- Loading -->
+    <div id="loading" class="hidden bg-gray-900 border border-gray-800 rounded-2xl p-12 text-center flex-col items-center justify-center min-h-96">
+      <div class="spinner mx-auto mb-4"></div>
+      <p class="text-gray-400 text-sm">Analyzing your code...</p>
+      <p id="loading-provider" class="text-gray-600 text-xs mt-1">Sending to AI provider</p>
+    </div>
+
+    <!-- Results (hidden until we get data) -->
+    <div id="results" class="hidden space-y-5 fade-in">
+
+      <!-- Score Card -->
+      <div class="bg-gray-900 border border-gray-800 rounded-2xl p-6 flex items-center gap-6">
+        <div class="relative w-24 h-24 flex-shrink-0">
+          <svg class="w-24 h-24 -rotate-90" viewBox="0 0 80 80">
+            <circle cx="40" cy="40" r="35" fill="none" stroke="#1f2937" stroke-width="8"/>
+            <circle id="score-circle" cx="40" cy="40" r="35" fill="none" stroke="#6366f1" stroke-width="8"
+              stroke-linecap="round" class="score-ring" style="stroke-dashoffset:220"/>
+          </svg>
+          <div class="absolute inset-0 flex items-center justify-center">
+            <span id="score-number" class="text-2xl font-bold text-white">0</span>
+          </div>
+        </div>
+        <div class="flex-1">
+          <div class="flex items-center gap-2 mb-1">
+            <span class="text-xs font-semibold text-indigo-400 uppercase tracking-wider">Code Quality Score</span>
+            <span id="provider-badge" class="text-xs bg-gray-800 text-gray-400 px-2 py-0.5 rounded-full"></span>
+          </div>
+          <p id="summary-text" class="text-sm text-gray-300 leading-relaxed"></p>
+        </div>
+      </div>
+
+      <!-- Tabs -->
+      <div class="bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden">
+        <div class="flex border-b border-gray-800">
+          <button onclick="switchTab('issues')" id="tab-issues" class="tab-btn tab-active px-5 py-3 text-sm font-medium text-gray-400 hover:text-white transition">
+            Issues <span id="issue-count" class="ml-1 bg-red-900/50 text-red-400 text-xs px-2 py-0.5 rounded-full">0</span>
+          </button>
+          <button onclick="switchTab('optimized')" id="tab-optimized" class="tab-btn px-5 py-3 text-sm font-medium text-gray-400 hover:text-white transition">
+            Optimized Code
+          </button>
+        </div>
+
+        <!-- Issues Tab -->
+        <div id="panel-issues" class="p-5 space-y-3 max-h-[580px] overflow-y-auto"></div>
+
+        <!-- Optimized Code Tab -->
+        <div id="panel-optimized" class="hidden">
+          <div class="flex items-center justify-between px-5 py-3 border-b border-gray-800">
+            <span class="text-xs text-gray-400">Optimized & Rewritten Code</span>
+            <button id="copy-btn" onclick="copyOptimized()" class="text-xs bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1 rounded-lg transition">Copy</button>
+          </div>
+          <div class="p-5">
+            <pre class="text-sm overflow-x-auto"><code id="optimized-code" class="rounded-lg"></code></pre>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+</main>
+
+<!-- ── Scripts ── -->
+<script>
+const SAMPLES = {
+  python_buggy: {lang:'python', code:`def calculate_discount(price, discount):
+    # Bug: operator precedence issue
+    result = price - discount / 100
+    return result
+
+def find_user(users, name):
+    # Bug: no null check, O(n) every time
+    for u in users:
+        if u['name'] == name:
+            return u
+
+def read_config():
+    # Security: hardcoded credentials
+    password = "admin123"
+    db_host = "prod-db.internal"
+    return {"host": db_host, "pass": password}
+
+# Performance: recomputes every call
+def get_primes(n):
+    primes = []
+    for i in range(2, n):
+        is_prime = True
+        for j in range(2, i):
+            if i % j == 0:
+                is_prime = False
+        if is_prime:
+            primes.append(i)
+    return primes`},
+
+  js_perf: {lang:'javascript', code:`// Performance: DOM query inside loop
+function updateItems(data) {
+  for (let i = 0; i < data.length; i++) {
+    document.getElementById('list').innerHTML += '<li>' + data[i] + '</li>';
+  }
+}
+
+// Security: XSS vulnerability
+function showMessage(userInput) {
+  document.getElementById('msg').innerHTML = userInput;
+}
+
+// Bug: == instead of ===
+function isAdmin(role) {
+  return role == 1;
+}
+
+// Memory leak: event listener never removed
+function setupButton() {
+  const btn = document.getElementById('btn');
+  btn.addEventListener('click', function() {
+    fetch('/api/data').then(r => r.json()).then(console.log);
+  });
+}`},
+
+  sql_injection: {lang:'sql', code:`-- Security: SQL Injection vulnerability
+CREATE PROCEDURE GetUser @username NVARCHAR(50)
+AS BEGIN
+  EXEC('SELECT * FROM users WHERE username = ''' + @username + '''')
+END
+
+-- Performance: No index, SELECT *
+SELECT * FROM orders 
+WHERE customer_name LIKE '%john%'
+ORDER BY created_at;
+
+-- Bug: No transaction handling
+UPDATE accounts SET balance = balance - 100 WHERE id = 1;
+UPDATE accounts SET balance = balance + 100 WHERE id = 2;`},
+
+  java_bad: {lang:'java', code:`public class UserService {
+    // Bad: public mutable state
+    public static List<String> cache = new ArrayList<>();
+    
+    // Bug: resource leak
+    public String readFile(String path) throws Exception {
+        FileReader fr = new FileReader(path);
+        BufferedReader br = new BufferedReader(fr);
+        return br.readLine();
+        // fr and br never closed!
+    }
+    
+    // Security: catching generic Exception
+    public void processUser(String id) {
+        try {
+            // ... logic
+        } catch (Exception e) {
+            System.out.println(e); // exposes stack trace
+        }
+    }
+    
+    // Performance: String concat in loop
+    public String buildReport(List<String> items) {
+        String result = "";
+        for (String item : items) {
+            result += item + "\\n";
+        }
+        return result;
+    }
+}`}
+};
+
+function loadSample(key) {
+  const s = SAMPLES[key];
+  document.getElementById('code-input').value = s.code;
+  document.getElementById('language').value = s.lang;
+}
+
+function switchTab(tab) {
+  ['issues','optimized'].forEach(t => {
+    document.getElementById(`panel-${t}`).classList.toggle('hidden', t !== tab);
+    const btn = document.getElementById(`tab-${t}`);
+    btn.classList.toggle('tab-active', t === tab);
+    btn.classList.toggle('text-indigo-400', t === tab);
+  });
+}
+
+function copyOptimized() {
+  const code = document.getElementById('optimized-code').textContent;
+  navigator.clipboard.writeText(code).then(() => {
+    const btn = document.getElementById('copy-btn');
+    btn.textContent = 'Copied!';
+    setTimeout(() => btn.textContent = 'Copy', 2000);
+  });
+}
+
+const SEVERITY_CONFIG = {
+  critical: { color:'red',   icon:'💀', label:'Critical' },
+  high:     { color:'orange',icon:'🔴', label:'High'     },
+  medium:   { color:'yellow',icon:'🟡', label:'Medium'   },
+  low:      { color:'green', icon:'🟢', label:'Low'      },
+};
+const TYPE_ICON = { bug:'🐛', performance:'⚡', security:'🔒', best_practice:'✨' };
+
+function renderIssues(issues) {
+  const panel = document.getElementById('panel-issues');
+  if (!issues.length) {
+    panel.innerHTML = `<div class="text-center py-10 text-green-400">
+      <div class="text-4xl mb-2">✅</div>
+      <p class="font-medium">No issues found!</p>
+      <p class="text-sm text-gray-500 mt-1">Your code looks clean.</p>
+    </div>`;
+    return;
+  }
+  panel.innerHTML = issues.map(issue => {
+    const sev = SEVERITY_CONFIG[issue.severity] || SEVERITY_CONFIG.low;
+    const typeIcon = TYPE_ICON[issue.type] || '📌';
+    return `<div class="severity-${issue.severity} bg-gray-800/60 rounded-xl p-4 space-y-2">
+      <div class="flex items-center justify-between flex-wrap gap-2">
+        <div class="flex items-center gap-2">
+          <span>${typeIcon}</span>
+          <span class="font-medium text-sm text-white">${issue.title}</span>
+        </div>
+        <div class="flex gap-2">
+          ${issue.line ? `<span class="text-xs bg-gray-700 text-gray-400 px-2 py-0.5 rounded">Line ${issue.line}</span>` : ''}
+          <span class="text-xs bg-${sev.color}-900/50 text-${sev.color}-400 px-2 py-0.5 rounded">${sev.icon} ${sev.label}</span>
+        </div>
+      </div>
+      <p class="text-xs text-gray-400 leading-relaxed">${issue.description}</p>
+      <div class="bg-gray-900 rounded-lg px-3 py-2 text-xs text-green-400">
+        💡 <span class="text-gray-300">${issue.fix}</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function animateScore(target) {
+  const circ = document.getElementById('score-circle');
+  const num = document.getElementById('score-number');
+  const circumference = 220;
+  const offset = circumference - (target / 100) * circumference;
+  circ.style.strokeDashoffset = offset;
+  circ.style.stroke = target >= 70 ? '#22c55e' : target >= 40 ? '#eab308' : '#ef4444';
+  let current = 0;
+  const interval = setInterval(() => {
+    current = Math.min(current + 2, target);
+    num.textContent = current;
+    if (current >= target) clearInterval(interval);
+  }, 16);
+}
+
+document.getElementById('clear-btn').addEventListener('click', () => {
+  document.getElementById('code-input').value = '';
+});
+
+document.getElementById('review-btn').addEventListener('click', async () => {
+  const code = document.getElementById('code-input').value.trim();
+  const apiKey = document.getElementById('api-key').value.trim();
+  const provider = document.getElementById('provider').value;
+  const language = document.getElementById('language').value;
+  const reviewTypes = [...document.querySelectorAll('.review-check input:checked')].map(c => c.value);
+
+  if (!code) { alert('Please paste some code first!'); return; }
+  if (!apiKey) { alert('Please enter your API key.'); return; }
+  if (!reviewTypes.length) { alert('Select at least one review type.'); return; }
+
+  // Show loading
+  document.getElementById('placeholder').classList.add('hidden');
+  document.getElementById('results').classList.add('hidden');
+  document.getElementById('loading').classList.remove('hidden');
+  document.getElementById('loading').classList.add('flex');
+  document.getElementById('loading-provider').textContent = `Sending to ${provider}...`;
+
+  try {
+    const resp = await fetch('/api/review', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, language, provider, review_type: reviewTypes, api_key: apiKey })
+    });
+
+    if (!resp.ok) {
+      const err = await resp.json();
+      throw new Error(err.detail || 'Unknown error');
+    }
+
+    const data = await resp.json();
+
+    // Populate results
+    document.getElementById('summary-text').textContent = data.summary;
+    document.getElementById('provider-badge').textContent = data.provider_used;
+    document.getElementById('issue-count').textContent = data.issues.length;
+
+    renderIssues(data.issues);
+
+    // Optimized code
+    const codeEl = document.getElementById('optimized-code');
+    codeEl.textContent = data.optimized_code;
+    codeEl.className = language !== 'auto' ? `language-${language}` : '';
+    hljs.highlightElement(codeEl);
+
+    // Show results
+    document.getElementById('loading').classList.add('hidden');
+    document.getElementById('loading').classList.remove('flex');
+    document.getElementById('results').classList.remove('hidden');
+
+    switchTab('issues');
+    setTimeout(() => animateScore(data.score), 200);
+
+  } catch (err) {
+    document.getElementById('loading').classList.add('hidden');
+    document.getElementById('loading').classList.remove('flex');
+    document.getElementById('placeholder').classList.remove('hidden');
+    alert(`Error: ${err.message}`);
+  }
+});
+</script>
+</body>
+</html>
